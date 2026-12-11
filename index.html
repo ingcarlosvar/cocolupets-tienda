@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cocolupets - Tienda de Mascotas</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f9fafb; margin: 0; color: #1f2937; }
+    .hidden { display: none !important; }
+    header { background: #059669; color: white; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 2px 0 0; font-size: 12px; color: #d1fae5; }
+    .btn-cart { background: white; color: #047857; border: none; padding: 10px 16px; border-radius: 20px; font-weight: bold; cursor: pointer; }
+    .filtros { max-width: 1100px; margin: 20px auto 0; padding: 0 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-filtro { padding: 8px 14px; border-radius: 20px; border: 1px solid #d1d5db; background: white; cursor: pointer; font-size: 13px; }
+    .btn-filtro.activo { background: #059669; color: white; border-color: #059669; }
+    main { max-width: 1100px; margin: 20px auto; padding: 0 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
+    .card { background: white; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
+    .card img { width: 100%; height: 170px; object-fit: cover; background: #ecfdf5; }
+    .card-body { padding: 15px; }
+    .badge { background: #ecfdf5; color: #059669; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 6px; }
+    .card h3 { margin: 8px 0 4px; font-size: 16px; }
+    .card p { margin: 0; font-size: 12px; color: #6b7280; }
+    .card-footer { padding: 15px; padding-top: 0; display: flex; justify-content: space-between; align-items: center; }
+    .precio { font-size: 18px; font-weight: bold; color: #111827; }
+    .stock { font-size: 11px; color: #6b7280; display: block; }
+    .btn-add { background: #059669; color: white; border: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: flex-end; z-index: 50; }
+    .modal-box { background: white; width: 100%; max-width: 380px; height: 100%; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+    .btn-wa { width: 100%; background: #16a34a; color: white; border: none; padding: 12px; border-radius: 8px; font-weight: bold; font-size: 15px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>🐾 Cocolupets</h1>
+      <p>Alimentos, accesorios y cuidado para tu mascota</p>
+    </div>
+    <button class="btn-cart" onclick="abrirCarrito()">🛒 Carrito (<span id="contador-carrito">0</span>)</button>
+  </header>
+
+  <section class="filtros" id="filtros-categorias">
+    <button onclick="filtrarCategoria('Todos')" class="btn-filtro activo">Todos</button>
+    <button onclick="filtrarCategoria('Alimento y concentrado')" class="btn-filtro">Alimento y concentrado</button>
+    <button onclick="filtrarCategoria('Accesorios y juguetes')" class="btn-filtro">Accesorios y juguetes</button>
+    <button onclick="filtrarCategoria('Higiene y cuidado')" class="btn-filtro">Higiene y cuidado</button>
+  </section>
+
+  <main>
+    <div id="estado-carga" style="text-align:center; padding:40px; color:#4b5563; font-weight:bold;">
+      Conectando con la nube de Cocolupets...
+    </div>
+    <div id="contenedor-productos" class="grid"></div>
+  </main>
+
+  <div id="modal-carrito" class="modal hidden">
+    <div class="modal-box">
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #eee; padding-bottom:10px;">
+          <h2 style="margin:0;">Tu Pedido en Cocolupets</h2>
+          <button onclick="cerrarCarrito()" style="background:none; border:none; font-size:22px; cursor:pointer;">&times;</button>
+        </div>
+        <div id="lista-carrito" style="margin-top:15px;"></div>
+      </div>
+      <div style="border-top:1px solid #eee; padding-top:15px;">
+        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:18px; margin-bottom:12px;">
+          <span>Total estimado:</span>
+          <span id="total-carrito">$0</span>
+        </div>
+        <input type="text" id="nombre-cliente" placeholder="Tu nombre (opcional)" style="width:100%; padding:10px; margin-bottom:10px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;" />
+        <button class="btn-wa" onclick="enviarPedidoWhatsApp()">📲 Pedir por WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = '/api';
+
+    const SUPABASE_KEY = 'sb_publishable_uL6hQmWcZZOF2zOBfEq1Ew_Fh-KV3TM';
+    const TELEFONO_TIENDA = '573001234567';
+
+    let productosGlobales = [];
+    let carrito = [];
+
+    const formatoCOP = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 });
+
+    document.addEventListener('DOMContentLoaded', cargarProductos);
+
+    async function cargarProductos() {
+      const estadoCarga = document.getElementById('estado-carga');
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/productos?activo=eq.true&stock=gt.0&order=nombre.asc`, {
+          headers: { 'apikey': SUPABASE_KEY }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + await res.text());
+        productosGlobales = await res.json();
+        estadoCarga.classList.add('hidden');
+        renderizarProductos(productosGlobales);
+      } catch (err) {
+        estadoCarga.style.color = '#dc2626';
+        estadoCarga.textContent = 'Error de red: ' + err.message;
+      }
+    }
+
+    function renderizarProductos(lista) {
+      const contenedor = document.getElementById('contenedor-productos');
+      contenedor.innerHTML = '';
+      if (lista.length === 0) {
+        contenedor.innerHTML = '<p>No hay productos disponibles.</p>';
+        return;
+      }
+      lista.forEach(prod => {
+        const imagen = prod.imagen_url || 'https://placehold.co';
+        contenedor.innerHTML += `
+          <div class="card">
+            <div>
+              <img src="${imagen}" alt="${prod.nombre}" />
+              <div class="card-body">
+                <span class="badge">${prod.categoria}</span>
+                <h3>${prod.nombre}</h3>
+                <p>${prod.descripcion || ''}</p>
+              </div>
+            </div>
+            <div class="card-footer">
+              <div>
+                <span class="precio">${formatoCOP.format(prod.precio)}</span>
+                <span class="stock">Disponibles: ${prod.stock}</span>
+              </div>
+              <button class="btn-add" onclick="agregarAlCarrito('${prod.id}')">+ Agregar</button>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    function filtrarCategoria(cat) {
+      document.querySelectorAll('.btn-filtro').forEach(b => b.classList.toggle('activo', b.textContent === cat));
+      renderizarProductos(cat === 'Todos' ? productosGlobales : productosGlobales.filter(p => p.categoria === cat));
+    }
+
+    function agregarAlCarrito(id) {
+      const prod = productosGlobales.find(p => p.id === id);
+      if (!prod) return;
+      const item = carrito.find(i => i.id === id);
+      if (item) {
+        if (item.cantidad < prod.stock) item.cantidad++;
+        else return alert('No hay más unidades en stock.');
+      } else {
+        carrito.push({ ...prod, cantidad: 1 });
+      }
+      actualizarCarrito();
+    }
+
+    function actualizarCarrito() {
+      document.getElementById('contador-carrito').textContent = carrito.reduce((s, i) => s + i.cantidad, 0);
+      const lista = document.getElementById('lista-carrito');
+      let total = 0;
+      lista.innerHTML = carrito.length === 0 ? '<p style="color:#9ca3af;">Tu carrito está vacío.</p>' : '';
+      carrito.forEach(i => {
+        total += i.precio * i.cantidad;
+        lista.innerHTML += `<div style="display:flex; justify-content:space-between; border-bottom:1px solid #f3f4f6; padding:8px 0;">
+          <span>${i.cantidad}x ${i.nombre}</span>
+          <b>${formatoCOP.format(i.precio * i.cantidad)}</b>
+        </div>`;
+      });
+      document.getElementById('total-carrito').textContent = formatoCOP.format(total);
+    }
+
+    function abrirCarrito() { document.getElementById('modal-carrito').classList.remove('hidden'); }
+    function cerrarCarrito() { document.getElementById('modal-carrito').classList.add('hidden'); }
+
+    function enviarPedidoWhatsApp() {
+      if (carrito.length === 0) return alert('Agrega al menos un producto.');
+      const cliente = document.getElementById('nombre-cliente').value.trim() || 'Cliente Web';
+      let msg = `¡Hola *Cocolupets*! Soy *${cliente}* y quiero pedir:\n\n`;
+      let total = 0;
+      carrito.forEach(i => { total += i.precio * i.cantidad; msg += `• ${i.cantidad}x ${i.nombre} (${formatoCOP.format(i.precio * i.cantidad)})\n`; });
+      msg += `\n*Total:* ${formatoCOP.format(total)}`;
+      window.open(`https://wa.me{TELEFONO_TIENDA}?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+  </script>
+</body>
+</html>
